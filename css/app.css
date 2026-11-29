@@ -386,3 +386,7 @@ label.f { display: block; font-size: 14px; color: var(--muted); margin: 16px 0 6
 .backup .ic { width: 40px; height: 40px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; flex: none; }
 .backup .ic svg { width: 20px; height: 20px; }
 .past .row input { flex: 1; }
+
+/* ===== Pillen-Modus ===== */
+.d-free .dn { background: var(--lut-soft); color: var(--lut); }
+.pillbtn { margin-top: 0; }

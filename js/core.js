@@ -24,7 +24,7 @@ export const PHASES = ['mens', 'foll', 'fert', 'lut'];
 export const CATEGORY_IDS = ['pain', 'body', 'digestion', 'skin', 'mood', 'energy', 'sleep', 'activity', 'mucus', 'temp', 'weight', 'sex', 'meds', 'notes'];
 export const DEFAULT_SETTINGS = {
   name: '', cycleLen: 28, periodLen: 5, luteal: 14,
-  pill: false, pillTime: '20:00', lastBackup: null, backupSnooze: null, chance: true,
+  pill: false, pillTime: '20:00', pillType: '21-7-pause', pillStart: null, pillSince: null, lastBackup: null, backupSnooze: null, chance: true,
   categories: Object.fromEntries(CATEGORY_IDS.map(c => [c, true])),
   customSymptoms: [], meds: [],
   reminders: { periodBefore: 2, logTime: '21:00', custom: [] },
@@ -488,7 +488,14 @@ export function upcoming(db, m, t = m.t) {
     const fs = m.segs.find(s => (s.current || s.predicted) && add(s.ov, 1) >= t && add(s.ov, -5) <= add(t, 2));
     if (fs && S.categories.sex !== false) { const a = add(fs.ov, -5); out.push({ id: 'fert', icon: 'spark', text: a <= t ? 'Fruchtbares Fenster (geschätzt)' : `Fruchtbares Fenster ab ${fmtD(a)}`, sub: 'Schätzung – nicht zur Verhütung geeignet' }); }
   }
-  if (S.pill && !e.pill) out.push({ id: 'pill', icon: 'pill', text: 'Pille heute noch nicht abgehakt', sub: S.pillTime ? `Geplant um ${S.pillTime} Uhr` : '', action: 'pillToday' });
+  const ps = pillStatus(S, t);
+  if (ps && !ps.notStarted) {
+    const y = pillStatus(S, add(t, -1));
+    if (y && !y.notStarted && y.takeToday && !(S.pillSince && add(t, -1) < S.pillSince) && !(db.days[add(t, -1)] || {}).pill) out.push({ id: 'pill-missed', icon: 'pill', text: 'Gestern keine Pille abgehakt', sub: 'Falls vergessen: Packungsbeilage beachten oder in der Apotheke fragen' });
+    if (ps.takeToday && !e.pill) out.push({ id: 'pill', icon: 'pill', text: ps.inFree ? 'Placebo-Pille heute noch nicht abgehakt' : ps.day === ps.active && ps.free ? 'Heute ist die letzte Pille der Packung' : 'Pille heute noch nicht abgehakt', sub: S.pillTime ? `Geplant um ${S.pillTime} Uhr` : '', action: 'pillToday' });
+    if (ps.inFree && ps.freeType === 'pause') out.push({ id: 'pill-pause', icon: 'pill', text: `Pillenpause – Tag ${ps.freeDay} von ${ps.free}`, sub: ps.day === ps.len ? 'Morgen neue Packung beginnen' : `Neue Packung am ${fmtD(ps.nextPack)}` });
+    else if (ps.inFree && ps.day === ps.len) out.push({ id: 'pill-next', icon: 'pill', text: 'Morgen beginnt die neue Packung', sub: fmtD(ps.nextPack) });
+  } else if (S.pill && !e.pill) out.push({ id: 'pill', icon: 'pill', text: 'Pille heute noch nicht abgehakt', sub: S.pillTime ? `Geplant um ${S.pillTime} Uhr` : '', action: 'pillToday' });
   for (const med of S.meds) if (med.daily && !(e.meds || []).includes(med.name)) out.push({ id: 'med-' + med.name, icon: 'pill', text: `${med.name} heute noch nicht eingetragen`, sub: med.time ? `Geplant um ${med.time} Uhr` : '', action: 'medToday', value: med.name });
   for (const r of S.reminders.custom || []) {
     const due = reminderDue(r, t);
@@ -532,7 +539,18 @@ export function buildICS(db, m, opts = {}, now = new Date()) {
   }
   if (opts.fertile && m.cur) m.future.slice(0, opts.count || 6).forEach((s, i) => ev(`fert-${i}-${s.ov}`, add(s.ov, -5), add(s.ov, 2), 'Fruchtbares Fenster (Schätzung)', 'Nur eine Schätzung – nicht zur Verhütung geeignet.', null, null, null));
   const todayS = iso(now);
-  if (opts.pill && S.pill) ev('pill-daily', todayS, null, '💊 Pille nehmen', '', '-PT0M', 'FREQ=DAILY', S.pillTime || '20:00');
+  if (opts.pill && S.pill) {
+    const ps = pillStatus(S, todayS);
+    if (ps && ps.free && ps.freeType === 'pause') {
+      // Nur an Einnahmetagen erinnern: pro Packung ein Termin mit täglicher Wiederholung über die aktiven Tage
+      let pk = ps.notStarted ? S.pillStart : ps.packStart;
+      for (let i = 0; i < 6; i++) {
+        ev(`pill-pack-${pk}`, pk, null, '💊 Pille nehmen', '', '-PT0M', `FREQ=DAILY;COUNT=${ps.active}`, S.pillTime || '20:00');
+        ev(`pill-new-${pk}`, pk, add(pk, 1), '💊 Neue Packung beginnen', '', '-PT9H', null, null);
+        pk = add(pk, ps.len);
+      }
+    } else ev('pill-daily', todayS, null, '💊 Pille nehmen', '', '-PT0M', 'FREQ=DAILY', S.pillTime || '20:00');
+  }
   if (opts.meds) for (const md of S.meds.filter(x => x.daily)) ev('med-' + md.name.replace(/\W/g, ''), todayS, null, `💊 ${md.name}`, '', '-PT0M', 'FREQ=DAILY', md.time || '09:00');
   if (opts.log) ev('log-daily', todayS, null, 'Wie geht es dir heute? Kurz eintragen', '', '-PT0M', 'FREQ=DAILY', S.reminders.logTime || '21:00');
   if (opts.custom) for (const r of S.reminders.custom || []) {
@@ -595,10 +613,25 @@ export const HAI = {
   fert: ['Fruchtbare Tage* – der Hai hat damit nichts zu tun 💙', 'Ruhiges Wasser, aber fruchtbare Tage* 💙'],
   lut: ['Der Hai sammelt Kraft. Sei heute lieb zu dir 💗', 'Der Hai schwimmt langsam näher – Zeit für Selbstfürsorge.', 'Kleine Pausen helfen. Der Hai findet das auch 🦈'],
   start: ['Hi, ich bin der Hai 🦈 Trag deine Periode ein, dann behalte ich alles im Blick.'],
+  pillOn: ['Pille {n} – der Hai hat Pause 🌊', 'Tag {n} der Packung. Pille schon genommen? 💊', 'Alles im Fluss: Pille {n} 💊'],
+  pillLast: ['Heute ist die letzte Pille der Packung 💊', 'Letzte Pille! Danach kommt die Pause 🌊'],
+  pillFree1: ['Pillenpause beginnt 🦈 Der Hai kommt meist in 2–3 Tagen vorbei.', 'Erster hormonfreier Tag – die Abbruchblutung kommt oft in den nächsten Tagen.'],
+  pillFree: ['Pause, Tag {n} 🌊 Gönn dir was Gutes.', 'Hormonfreie Tage – Tag {n}. Der Hai schaut vielleicht vorbei 🦈'],
+  pillTomorrow: ['Morgen ({n}) geht\'s mit der neuen Packung los 💊', 'Neue Packung morgen nicht vergessen 💊'],
+  pillBleed: ['Abbruchblutung – der Hai auf Kurzbesuch 🦈', 'Der Hai schaut in der Pause vorbei. Wärmflasche bereit? 🦈'],
 };
 /** Wählt einen passenden Spruch. Ernste Situationen (deutlich verspätet) bekommen keinen Witz. */
 export function haiMessage(db, m, t = m.t) {
   const pick = (k, n) => { const l = HAI[k], seed = (parse(t).getDate() + (m.cycleDay || 0)) % l.length; return l[seed].replace('{n}', n); };
+  const ps = pillStatus(db.settings, t);
+  if (ps && !ps.notStarted) {
+    if (m.inPeriod && ps.inFree) return pick('pillBleed');
+    if (ps.inFree && ps.freeDay === 1) return pick('pillFree1');
+    if (ps.inFree && ps.day === ps.len) return pick('pillTomorrow', fmtD(ps.nextPack));
+    if (ps.inFree) return pick('pillFree', ps.freeDay);
+    if (ps.free && ps.day === ps.active) return pick('pillLast');
+    return pick('pillOn', ps.day);
+  }
   if (!m.cur) return pick('start');
   if (m.inPeriod) return m.periodDay === 1 ? pick('day1') : pick('period', m.periodDay);
   if (m.late > 0) return m.lateBeyondRange ? null : pick('lateOk');
@@ -611,4 +644,51 @@ export function haiMessage(db, m, t = m.t) {
   const ph = dayInfo(m, db.days, t).phase;
   if (ph === 'fert') return db.settings.pill ? pick('foll') : pick('fert');
   return pick(ph === 'lut' ? 'lut' : 'foll');
+}
+
+/* ---------- Pillen-Modus ---------- */
+// active = Hormontabletten, free = hormonfreie Tage (Pause oder Placebo)
+export const PILL_TYPES = {
+  '21-7-pause': { active: 21, free: 7, freeType: 'pause', label: '21 Pillen + 7 Tage Pause' },
+  '21-7-placebo': { active: 21, free: 7, freeType: 'placebo', label: '21 Pillen + 7 Placebo-Pillen' },
+  '24-4-placebo': { active: 24, free: 4, freeType: 'placebo', label: '24 Pillen + 4 Placebo-Pillen' },
+  '24-4-pause': { active: 24, free: 4, freeType: 'pause', label: '24 Pillen + 4 Tage Pause' },
+  '28-0': { active: 28, free: 0, freeType: null, label: 'Durchgehend ohne Pause (z. B. Minipille)' },
+  '84-7-pause': { active: 84, free: 7, freeType: 'pause', label: 'Langzyklus: 84 Pillen + 7 Tage Pause' },
+};
+
+/** Status der Pillenpackung an Tag t – oder null, wenn der Pillen-Modus nicht eingerichtet ist. */
+export function pillStatus(S, t) {
+  const P = PILL_TYPES[S.pillType];
+  if (!S.pill || !P || !isDate(S.pillStart || '')) return null;
+  const len = P.active + P.free, since = diff(S.pillStart, t);
+  if (since < 0) return { ...P, len, notStarted: true, startsIn: -since, nextPack: S.pillStart };
+  const packNo = Math.floor(since / len), day = since % len + 1;
+  const packStart = add(S.pillStart, packNo * len);
+  const inFree = P.free > 0 && day > P.active;
+  const freeStart = P.free ? add(packStart, P.active) : null;
+  const nextFree = P.free ? (inFree ? freeStart : add(packStart, P.active)) : null;
+  return {
+    ...P, type: S.pillType, len, day, packNo, packStart, nextPack: add(packStart, len), freeStart,
+    inFree, freeDay: inFree ? day - P.active : null,
+    daysToFree: P.free ? (inFree ? 0 : P.active - day + 1) : null,
+    takeToday: !inFree || P.freeType === 'placebo',
+    // Abbruchblutung beginnt typischerweise 2–3 Tage nach der letzten Hormonpille
+    bleedFrom: nextFree ? add(nextFree, 1) : null, bleedTo: nextFree ? add(nextFree, Math.min(P.free, 4)) : null,
+  };
+}
+
+/** Anteil abgehakter Einnahmetage der letzten n Tage (ohne heute). null, wenn noch keine Einnahmetage. */
+export function pillAdherence(db, t, n = 30) {
+  const S = db.settings;
+  if (!pillStatus(S, t)) return null;
+  let due = 0, taken = 0;
+  for (let i = 1; i <= n; i++) {
+    const d = add(t, -i);
+    const ps = pillStatus(S, d);
+    if (!ps || ps.notStarted || (S.pillSince && d < S.pillSince)) break; // nur seit Aktivierung des Modus zählen
+    if (!ps.takeToday) continue;
+    due++; if ((db.days[d] || {}).pill) taken++;
+  }
+  return due ? { due, taken, rate: taken / due } : null;
 }

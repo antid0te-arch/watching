@@ -2,9 +2,9 @@
 import * as C from './core.js';
 import * as T from './content.js';
 import * as St from './store.js';
-import { esc, fmt, fmtLong, fmtMonth, fmtShortMonth, tage, dec, icon, logo, bars, curve, cycleRows, heatmap, confBars, CONF_LABEL, TYPE_LABEL, gauge, phaseCurve, areaLine, donut } from './ui.js';
+import { esc, fmt, fmtLong, fmtMonth, fmtShortMonth, tage, dec, icon, logo, bars, curve, cycleRows, heatmap, confBars, CONF_LABEL, TYPE_LABEL, gauge, phaseCurve, areaLine, donut, pillGauge } from './ui.js';
 
-const VERSION = '2.5';
+const VERSION = '2.6';
 const $ = s => document.querySelector(s);
 const state = {
   db: null, session: null, prefs: St.loadPrefs(), ver: 0,
@@ -12,7 +12,7 @@ const state = {
   range: '6', metric: 'energy', sheetDay: null, jq: '', jMonth: '', reportRange: '3',
   partner: { phase: true, next: true, mood: false, symptoms: false, energy: false, note: false, noteText: '' },
   ics: { periods: true, fertile: false, pill: true, meds: true, log: false, custom: true },
-  ob: { name: '', start: '', periodLen: 5, cycleLen: 28, pill: false, sex: true, unknownStart: false, past: [] },
+  ob: { name: '', start: '', periodLen: 5, cycleLen: 28, pill: false, pillType: '21-7-pause', pillStart: '', sex: true, unknownStart: false, past: [] },
 };
 
 /* ---------- Daten & Modell ---------- */
@@ -34,6 +34,10 @@ function commit(opts = {}) { state.ver++; persist(); if (!opts.silent) render();
 const S = () => state.db.settings;
 const cat = id => S().categories[id] !== false;
 const chanceOn = () => S().chance !== false && !S().pill;
+const pillOf = d => C.pillStatus(S(), d || C.todayISO()); // null, solange der Pillen-Modus nicht eingerichtet ist
+const NATURAL_INSIGHTS = new Set(['pred', 'late', 'irr', 'range', 'trend', 'bbt', 'lut', 'acc', 'more']);
+const fitInsights = list => pillOf() ? list.filter(i => !NATURAL_INSIGHTS.has(i.id)) : list;
+const FREE_LABEL = ps => ps.freeType === 'placebo' ? 'Placebo' : 'Pause';
 const CH_LABEL = { low: 'niedrig', medium: 'mittel', high: 'hoch' };
 function chanceChip(c) { return c ? `<span class="chance ch-${c.level}"><i></i>Schwangerschaftschance: <b>${CH_LABEL[c.level]}</b></span>` : ''; }
 
@@ -66,7 +70,9 @@ function phasePill(ph, detail) {
 function dayCell(m, d, extra = '') {
   const inf = C.dayInfo(m, state.db.days, d);
   const cls = ['day'];
-  if (inf.logged) cls.push('d-period'); else if (inf.spot) cls.push('d-spot'); else if (inf.pred) cls.push('d-pred');
+  const pd = pillOf(d);
+  if (pd) { if (inf.logged) cls.push('d-period'); else if (inf.spot) cls.push('d-spot'); else if (!pd.notStarted && pd.inFree) cls.push('d-free'); }
+  else if (inf.logged) cls.push('d-period'); else if (inf.spot) cls.push('d-spot'); else if (inf.pred) cls.push('d-pred');
   else if (inf.ov) cls.push('d-ov'); else if (inf.fert) cls.push('d-fert');
   if (d === m.t) cls.push('d-today');
   const e = inf.entry;
@@ -74,7 +80,7 @@ function dayCell(m, d, extra = '') {
   if (inf.has) marks.push('<i></i>');
   if (e && e.note) marks.push('<i class="n"></i>');
   if (chanceOn() && (inf.fert || inf.ov || d >= m.t)) { const c = C.chanceOf(m, state.db.days, d); if (c && c.level !== 'low') marks.push(`<i class="ch ${c.level === 'high' ? 'h' : 'm'}" title="Chance ${CH_LABEL[c.level]}"></i>`); }
-  const lbl = `${fmtLong(d)}${inf.logged ? ', Periode' : inf.pred ? ', Periode erwartet' : inf.ov ? ', Eisprung geschätzt' : inf.fert ? ', fruchtbar geschätzt' : ''}${inf.has ? ', mit Eintrag' : ''}`;
+  const lbl = `${fmtLong(d)}${inf.logged ? ', Blutung' : pd ? (pd.inFree ? ', ' + FREE_LABEL(pd) : '') : inf.pred ? ', Periode erwartet' : inf.ov ? ', Eisprung geschätzt' : inf.fert ? ', fruchtbar geschätzt' : ''}${inf.has ? ', mit Eintrag' : ''}`;
   return `<button class="${cls.join(' ')} ${extra}" data-a="day" data-v="${d}" aria-label="${lbl}"><span class="dn">${C.parse(d).getDate()}</span><span class="mk">${marks.join('')}</span></button>`;
 }
 function summarize(e) {
@@ -129,6 +135,8 @@ function viewOnboarding() {
     </div>
     <div class="card">
       <div class="swrow"><span>Ich nehme die Pille</span><label class="switch"><input type="checkbox" data-a="obToggle" data-k="pill" ${o.pill ? 'checked' : ''} aria-label="Pille"><span></span></label></div>
+      ${o.pill ? `<div style="padding-bottom:12px"><label class="f" for="ob-pt" style="margin-top:4px">Welche Pille?</label><select id="ob-pt" data-ob="pillType">${Object.entries(C.PILL_TYPES).map(([k, v]) => `<option value="${k}" ${o.pillType === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
+      <label class="f" for="ob-ps">Erster Tag der aktuellen Packung</label><input id="ob-ps" type="date" data-ob="pillStart" value="${o.pillStart}" max="${C.todayISO()}"></div>` : ''}
       <div class="swrow"><span>Sex & Lust tracken<br><span class="small muted">Kann jederzeit geändert werden</span></span><label class="switch"><input type="checkbox" data-a="obToggle" data-k="sex" ${o.sex ? 'checked' : ''} aria-label="Sex tracken"><span></span></label></div>
     </div>
     <button class="btn" data-a="finishOb">Los geht's</button>
@@ -151,11 +159,12 @@ function quickLists() {
 }
 function capsules(m) {
   const t = m.t, days = state.db.days;
-  const start = m.cur && C.diff(m.cur.start, t) <= 14 ? m.cur.start : C.add(t, -7);
+  const start = !pillOf() && m.cur && C.diff(m.cur.start, t) <= 14 ? m.cur.start : C.add(t, -6);
   let out = '';
   for (let d = start; d <= C.add(t, 5); d = C.add(d, 1)) {
     const inf = C.dayInfo(m, days, d), e = days[d], isT = d === t, fut = d > t;
-    const lbl = isT ? 'Heute' : inf.cycleDay ? 'Tag ' + inf.cycleDay : C.parse(d).getDate() + '.';
+    const pd = pillOf(d);
+    const lbl = isT ? 'Heute' : pd && !pd.notStarted ? (pd.inFree ? FREE_LABEL(pd) : 'Pille ' + pd.day) : inf.cycleDay ? 'Tag ' + inf.cycleDay : C.parse(d).getDate() + '.';
     const inner = inf.logged ? icon('drop') : (fut || C.hasData(e)) ? icon('check') : '';
     out += `<button class="cap ${isT ? 'today' : ''} ${fut ? 'future' : ''} ${inf.logged && !isT ? 'mens' : ''}" data-a="day" data-v="${d}" ${isT ? 'id="cap-today"' : ''} aria-label="${fmtLong(d)}${inf.logged ? ', Periode' : ''}${C.hasData(e) ? ', mit Eintrag' : ''}">${lbl}<span class="o">${inner}</span></button>`;
   }
@@ -169,7 +178,7 @@ function viewToday() {
   if (!m.cur) { big = '–'; sub = 'Trag deine Periode ein'; }
   else if (m.late > 0 && !m.inPeriod) { big = tage(m.late); sub = m.lateBeyondRange ? 'später als erwartet' : 'nach Termin – im Spielraum'; }
   else { big = 'Tag ' + (m.inPeriod ? m.periodDay : m.cycleDay); sub = m.inPeriod ? 'Menstruation' : inf.phaseDetail === 'ov' ? 'Eisprung*' : ph === 'fert' ? 'Fruchtbares Fenster*' : T.PHASE[ph].name; }
-  const q = { mens: 'Gönn dir heute etwas Ruhe', foll: 'Bereit für einen guten Tag?', fert: 'Wie fühlst du dich heute?', lut: 'Sei heute lieb zu dir' }[ph] || 'Schön, dass du da bist';
+  let q = { mens: 'Gönn dir heute etwas Ruhe', foll: 'Bereit für einen guten Tag?', fert: 'Wie fühlst du dich heute?', lut: 'Sei heute lieb zu dir' }[ph] || 'Schön, dass du da bist';
   const name = S().name;
   let status = '';
   if (m.cur) {
@@ -179,18 +188,41 @@ function viewToday() {
     const ch = chanceOn() ? C.chanceOf(m, state.db.days, t) : null;
     status = `<div class="status"><b>${nextTxt}</b><div class="row" style="justify-content:center;gap:12px;margin-top:6px"><span class="conf">${confBars(m.confidence)} ${CONF_LABEL[m.confidence]}</span>${fs ? `<span class="xs muted">Eisprung ca. ${fmt(fs.ov)}*</span>` : ''}</div>${ch ? `<div style="margin-top:10px">${chanceChip(ch)}<div class="xs muted" style="margin-top:4px">${esc(ch.reason)} · Schätzung, kein Verhütungsmittel</div></div>` : ''}</div>`;
   }
-  const legend = `<div class="dots"><span><i style="background:var(--mens)"></i>Menstruation</span><span><i style="background:var(--foll)"></i>Follikelphase</span><span><i style="background:var(--fert)"></i>Fruchtbar*</span><span><i style="background:var(--lut)"></i>Lutealphase</span></div>`;
+  let legend = `<div class="dots"><span><i style="background:var(--mens)"></i>Menstruation</span><span><i style="background:var(--foll)"></i>Follikelphase</span><span><i style="background:var(--fert)"></i>Fruchtbar*</span><span><i style="background:var(--lut)"></i>Lutealphase</span></div>`;
+  let gaugeSvg = gauge(m), q2 = null, pillBtn = '', setup = '';
+  const ps = pillOf(t);
+  if (ps) {
+    gaugeSvg = pillGauge(ps);
+    if (ps.notStarted) { big = ps.startsIn === 1 ? 'Morgen' : 'in ' + tage(ps.startsIn); sub = 'startet deine Packung'; }
+    else if (ps.inFree) { big = FREE_LABEL(ps); sub = `Tag ${ps.freeDay} von ${ps.free}`; }
+    else { big = 'Pille ' + ps.day; sub = ps.free ? `von ${ps.active}` : `Tag ${ps.day} von ${ps.len}`; }
+    legend = `<div class="dots"><span><i style="background:var(--accent)"></i>Einnahme</span>${ps.free ? `<span><i style="background:var(--lut)"></i>${ps.freeType === 'placebo' ? 'Placebo-Tage' : 'Pillenpause'}</span>` : ''}</div>`;
+    const ad = C.pillAdherence(state.db, t);
+    let line;
+    if (ps.notStarted) line = `Erste Pille am ${fmt(ps.nextPack, { weekday: 'short', day: 'numeric', month: 'short' })}`;
+    else if (!ps.free) line = 'Durchgehende Einnahme – Blutungen können unregelmäßig auftreten';
+    else if (ps.inFree) line = `Neue Packung am ${fmt(ps.nextPack, { weekday: 'short', day: 'numeric', month: 'short' })}`;
+    else line = `${ps.freeType === 'placebo' ? 'Placebo-Tage' : 'Pause'} ab ${fmt(ps.freeStart || C.add(ps.packStart, ps.active))} · Abbruchblutung meist ab ${fmt(ps.bleedFrom)}`;
+    status = `<div class="status"><b>${line}</b>${ad ? `<div class="xs muted" style="margin-top:6px">Einnahme-Treue (30 Tage): ${Math.round(ad.rate * 100)} % · ${ad.taken} von ${ad.due} Tagen abgehakt</div>` : ''}</div>`;
+    q2 = ps.inFree ? 'Gönn dir heute etwas Ruhe' : 'Bereit für einen guten Tag?';
+    if (!ps.notStarted && ps.takeToday) pillBtn = e.pill
+      ? `<button class="btn sec pillbtn" data-a="pillToday">${icon('check')}${ps.inFree ? 'Placebo' : 'Pille'} genommen – rückgängig</button>`
+      : `<button class="btn pillbtn" data-a="pillToday">${icon('pill')}${ps.inFree ? 'Placebo-Pille' : 'Pille'} genommen</button>`;
+  } else if (S().pill) {
+    setup = `<div class="card tint"><h2>Pillen-Modus einrichten</h2><p class="small mb0">Sag mir, welche Pille du nimmst und wann die aktuelle Packung begonnen hat – dann zeigt die App Packungstag, Pause und erwartete Abbruchblutung.</p><button class="btn sec mt" data-a="go" data-v="more/tracking">${icon('pill')}Jetzt einrichten</button></div>`;
+  }
 
+  if (q2) q = q2;
   const period = m.inPeriod
     ? `<div class="card"><div class="card-h"><h2>Blutung heute</h2>${e.flow ? `<span class="small muted">${T.FLOW_LABEL[e.flow]}</span>` : ''}</div>
        <div class="chips">${[['spotting', 'Schmier'], ['light', 'Leicht'], ['medium', 'Mittel'], ['heavy', 'Stark']].map(([v, l]) => `<button class="chip mens ${e.flow === v ? 'on' : ''}" data-a="flowToday" data-v="${v}"><span class="em">${T.EMOJI[v]}</span>${l}</button>`).join('')}</div>
        <button class="btn sec mt" data-a="flowToday" data-v="none">${icon('check')}Heute keine Blutung mehr</button></div>`
-    : `<div class="btnrow mt" style="margin-bottom:14px"><button class="btn mens" data-a="startPeriod">${icon('drop')}Periode da</button><button class="btn sec" data-a="editPeriods">${icon('edit')}Korrigieren</button></div>`;
+    : `<div class="btnrow mt" style="margin-bottom:14px"><button class="btn mens" data-a="startPeriod">${icon('drop')}${ps ? 'Blutung da' : 'Periode da'}</button><button class="btn sec" data-a="editPeriods">${icon('edit')}Korrigieren</button></div>`;
 
-  const rec = ph ? T.RECS[ph] : null;
+  const rec = ps ? (ps.inFree || m.inPeriod ? T.RECS.mens : null) : ph ? T.RECS[ph] : null;
   const recs = rec ? `<div class="card-h" style="margin:22px 4px 12px"><h2>Empfehlung für heute</h2><button class="link" data-a="go" data-v="more/library">Wissen</button></div>
     <div class="recs"><div class="rec"><h4><span class="em">🥗</span>Ernährung</h4><p>${rec.food}</p></div><div class="rec"><h4><span class="em">🧘‍♀️</span>Bewegung</h4><p>${rec.move}</p></div></div>
-    <p class="xs muted" style="margin:8px 4px 0">Allgemeine Tipps zur ${T.PHASE[ph].name} – kein medizinischer Rat.</p>` : '';
+    <p class="xs muted" style="margin:8px 4px 0">Allgemeine Tipps${ps ? ' für hormonfreie Tage' : ' zur ' + T.PHASE[ph].name} – kein medizinischer Rat.</p>` : '';
 
   const { sym, moods } = quickLists();
   const em = s => T.EMOJI[s] ? `<span class="em">${T.EMOJI[s]}</span>` : '';
@@ -205,7 +237,7 @@ function viewToday() {
   const reminders = ups.length ? `<div class="card"><div class="card-h"><h2>Erinnerungen</h2><button class="link" data-a="go" data-v="more/reminders">Verwalten</button></div>
     ${ups.map(u => `<div class="reminder"><span class="ic">${icon(u.icon)}</span><div class="grow"><div>${esc(u.text)}</div>${u.sub ? `<div class="xs muted">${esc(u.sub)}</div>` : ''}</div>
     ${u.action ? `<button class="btn sm ghost" data-a="${u.action}" data-v="${esc(u.value || '')}">Erledigt</button>` : ''}</div>`).join('')}</div>` : '';
-  const ins = C.insights(state.db, m).filter(i => i.id !== 'pred').slice(0, 3);
+  const ins = fitInsights(C.insights(state.db, m)).filter(i => i.id !== 'pred').slice(0, 3);
   const insights = ins.length ? `<div class="card"><div class="card-h"><h2>Für dich</h2><button class="link" data-a="go" data-v="stats">Analyse</button></div>${ins.map(insHtml).join('')}</div>` : '';
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
@@ -217,14 +249,15 @@ function viewToday() {
   ${(h => h ? `<div class="hai"><div class="hai-ic">${logo()}</div><div class="hai-b">${esc(h)}</div></div>` : '')(C.haiMessage(state.db, m))}
   ${ios && !standalone ? `<div class="card tint"><h2>Als App installieren</h2><p class="small mb0">Tippe in Safari auf <b>Teilen</b> → <b>Zum Home-Bildschirm</b>. Erst dann bleiben deine Daten dauerhaft gespeichert.</p></div>` : ''}
   <div class="card hero">
-    <div class="gauge">${gauge(m)}<div class="gauge-c"><div class="big">${big}</div><div class="ph" style="color:var(--sel)">${sub}</div></div></div>
+    <div class="gauge">${gaugeSvg}<div class="gauge-c"><div class="big">${big}</div><div class="ph" style="color:var(--sel)">${sub}</div></div></div>
     ${legend}${status}
   </div>
-  <button class="btn" data-a="day" data-v="${t}">${icon('plus')}Symptome eintragen</button>
+  ${setup}${pillBtn}
+  <button class="btn ${pillBtn && !e.pill ? 'sec' : ''}" data-a="day" data-v="${t}" ${pillBtn ? 'style="margin-top:10px"' : ''}>${icon('plus')}Symptome eintragen</button>
   ${period}
   ${C.backupDue(state.db, t) ? `<div class="card backup"><div class="row" style="align-items:flex-start"><span class="ic">${icon('shield')}</span><div class="grow"><h2 style="margin:0 0 4px">Zeit für ein Backup</h2><p class="small muted mb0">${S().lastBackup ? `Dein letztes Backup ist vom ${fmt(S().lastBackup, { day: 'numeric', month: 'long' })}.` : 'Du hast noch nie gesichert.'} Deine Daten liegen nur auf diesem iPhone – speichere sie in „Dateien“ oder iCloud.</p></div></div>
     <div class="btnrow mt"><button class="btn" data-a="export">${icon('down')}Jetzt sichern</button><button class="btn sec" data-a="backupLater">Später</button></div></div>` : ''}
-  ${m.ps.length === 1 && !m.cycles.length ? `<div class="card tint"><h2>Frühere Perioden nachtragen?</h2><p class="small mb0">Mit 2–3 vergangenen Perioden werden die Vorhersagen sofort viel genauer.</p><button class="btn sec mt" data-a="editPeriods">${icon('edit')}Im Kalender nachtragen</button></div>` : ''}
+  ${!S().pill && m.ps.length === 1 && !m.cycles.length ? `<div class="card tint"><h2>Frühere Perioden nachtragen?</h2><p class="small mb0">Mit 2–3 vergangenen Perioden werden die Vorhersagen sofort viel genauer.</p><button class="btn sec mt" data-a="editPeriods">${icon('edit')}Im Kalender nachtragen</button></div>` : ''}
   ${recs}${quick}${reminders}${insights}
   <p class="xs muted center" style="margin:18px 8px 0">* Vorhersagen sind Schätzungen aus deinen Daten – kein Verhütungsmittel und keine Diagnose.</p>
   </div>`;
@@ -262,19 +295,23 @@ function viewCal() {
   const sel = state.calSel, se = days[sel], si = C.dayInfo(m, days, sel);
   const future = sel > m.t;
   const notes = [];
-  if (si.pred) notes.push('Periode erwartet');
-  if (si.ov) notes.push(si.seg && si.seg.ovSource === 'temp' ? 'Eisprung (aus Temperatur geschätzt)' : 'Eisprung geschätzt');
-  if (si.fert) notes.push('Fruchtbares Fenster geschätzt');
+  const psel = pillOf(sel);
+  if (psel) { if (!psel.notStarted) notes.push(psel.inFree ? `${psel.freeType === 'placebo' ? 'Placebo' : 'Pillenpause'} · Tag ${psel.freeDay} von ${psel.free}` : `Pille · Tag ${psel.day} von ${psel.active}`); }
+  else if (si.pred) notes.push('Periode erwartet');
+  if (!psel && si.ov) notes.push(si.seg && si.seg.ovSource === 'temp' ? 'Eisprung (aus Temperatur geschätzt)' : 'Eisprung geschätzt');
+  if (!psel && si.fert) notes.push('Fruchtbares Fenster geschätzt');
   const detail = state.calEdit ? '' : `<div class="card">
-    <div class="card-h"><div><h2 style="margin:0">${fmtLong(sel)}</h2><div class="small muted">${[si.cycleDay ? 'Zyklustag ' + si.cycleDay : '', si.phase ? T.PHASE[si.phase].name : ''].filter(Boolean).join(' · ')}</div></div>
+    <div class="card-h"><div><h2 style="margin:0">${fmtLong(sel)}</h2><div class="small muted">${psel ? (se && se.pill ? 'Pille abgehakt ✓' : '') : [si.cycleDay ? 'Zyklustag ' + si.cycleDay : '', si.phase ? T.PHASE[si.phase].name : ''].filter(Boolean).join(' · ')}</div></div>
     ${future ? '' : `<button class="btn sm" data-a="openSheet" data-v="${sel}">${se ? 'Bearbeiten' : 'Eintragen'}</button>`}</div>
     ${notes.length ? `<p class="small" style="color:var(--fert)">${notes.join(' · ')}</p>` : ''}
     ${chanceOn() && si.seg ? (c => c ? `<div class="chance-line">${chanceChip(c)}<div class="xs muted">${esc(c.reason)}</div></div>` : '')(C.chanceOf(m, days, sel)) : ''}
     ${se ? chipsHtml(summarize(se)) + (se.note ? `<p class="tl-note">${esc(se.note)}</p>` : '') : `<p class="small muted mb0">${future ? 'Für zukünftige Tage zeigt der Kalender nur Vorhersagen.' : 'Noch kein Eintrag für diesen Tag.'}</p>`}
   </div>`;
-  const next3 = m.future ? m.future.slice(0, 3) : [];
+  const next3 = !pillOf() && m.future ? m.future.slice(0, 3) : [];
+  const pnow = pillOf();
+  const pauses = pnow && pnow.free ? [0, 1, 2].map(k => { const pk = C.add(pnow.notStarted ? pnow.nextPack : pnow.packStart, k * pnow.len); return { from: C.add(pk, pnow.active), to: C.add(pk, pnow.len - 1), next: C.add(pk, pnow.len) }; }).filter(x => x.to >= m.t) : [];
   return `<div class="view">
-  <div class="top"><span></span>${state.calEdit ? '' : `<button class="btn sm ghost" data-a="editPeriods">${icon('edit')}Periode bearbeiten</button>`}</div>
+  <div class="top"><span></span>${state.calEdit ? '' : `<button class="btn sm ghost" data-a="editPeriods">${icon('edit')}${pillOf() ? 'Blutung' : 'Periode'} bearbeiten</button>`}</div>
   <h1>Kalender</h1>
   ${state.calEdit ? `<div class="editbar"><span>Tippe auf Tage, um sie als Periode zu markieren oder zu entfernen.</span><button class="btn sm" data-a="editDone">Fertig</button></div>` : ''}
   <div class="card">
@@ -285,10 +322,10 @@ function viewCal() {
     </div>
     <div class="calgrid" role="grid">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(w => `<div class="wd">${w}</div>`).join('')}${cells}</div>
     <div class="legend">
-      <span><i class="lg" style="background:var(--mens)"></i>Periode</span>
+      ${pillOf() ? `<span><i class="lg" style="background:var(--mens)"></i>Blutung</span><span><i class="lg" style="background:var(--lut-soft);border:1px solid var(--lut)"></i>Pause / Placebo</span>` : `<span><i class="lg" style="background:var(--mens)"></i>Periode</span>
       <span><i class="lg" style="border:1.5px dashed var(--mens)"></i>Erwartet</span>
       <span><i class="lg" style="background:var(--fert-soft);border:1px solid var(--fert)"></i>Fruchtbar*</span>
-      <span><i class="lg" style="background:var(--fert)"></i>Eisprung*</span>
+      <span><i class="lg" style="background:var(--fert)"></i>Eisprung*</span>`}
       <span><i class="lg" style="width:6px;height:6px;background:var(--muted)"></i>Eintrag</span>
       <span><i class="lg" style="width:6px;height:6px;background:var(--accent)"></i>Notiz</span>
       ${chanceOn() ? '<span><i class="lg" style="width:12px;height:4px;border-radius:2px;background:var(--fert)"></i>Chance hoch*</span><span><i class="lg" style="width:12px;height:4px;border-radius:2px;background:var(--fert);opacity:.4"></i>mittel*</span>' : ''}
@@ -299,7 +336,8 @@ function viewCal() {
   </div>
   ${detail}
   ${!state.calEdit && next3.length ? `<div class="card"><h2>Nächste Perioden</h2>${next3.map(s => `<div class="kv"><span>${fmt(s.start, { weekday: 'short', day: 'numeric', month: 'long' })}<br><span class="xs muted">Spielraum ± ${tage(s.unc)}</span></span><b class="small muted">Eisprung ca. ${fmt(C.add(s.next, -m.luteal))}</b></div>`).join('')}</div>` : ''}
-  <p class="xs muted center">* Geschätzt – kein bestätigter Eisprung, nicht zur Verhütung geeignet.</p>
+  ${!state.calEdit && pauses.length ? `<div class="card"><h2>${pnow.freeType === 'placebo' ? 'Nächste Placebo-Tage' : 'Nächste Pillenpausen'}</h2>${pauses.map(x => `<div class="kv"><span>${fmt(x.from, { day: 'numeric', month: 'short' })} – ${fmt(x.to, { day: 'numeric', month: 'short' })}<br><span class="xs muted">Abbruchblutung meist ab ${fmt(C.add(x.from, 1))}</span></span><b class="small muted">Neue Packung ${fmt(x.next)}</b></div>`).join('')}</div>` : ''}
+  <p class="xs muted center">${pnow ? 'Im Pillen-Modus zeigt der Kalender keine Eisprung-Schätzungen, weil die Pille den Eisprung in der Regel unterdrückt.' : '* Geschätzt – kein bestätigter Eisprung, nicht zur Verhütung geeignet.'}</p>
   </div>`;
 }
 
@@ -317,9 +355,9 @@ function viewStats() {
   const perTag = !m.periodStats.n ? '<span class="tag warn">Startwert</span>' : m.avgPeriod >= 2 && m.avgPeriod <= 7 ? '<span class="tag ok2">Im Normbereich</span>' : '<span class="tag warn">Außerhalb</span>';
   const tiles = `<div class="tiles">
     <div class="tile"><div class="small muted">Regelmäßigkeit</div><div class="v" style="font-size:20px;margin-top:6px">${regTxt}</div><div class="xs muted">${m.range != null && m.nUsed >= 2 ? `Spanne ${tage(m.range)}` : 'ab 3 Zyklen'}</div></div>
-    <div class="tile"><div class="small muted">Vorhersage-Treffer</div><div class="v">${m.mae != null ? '± ' + dec(m.mae) : '–'} <small>${m.mae != null ? 'Tage' : ''}</small></div><div class="xs muted">${m.mae != null ? 'Ø Abweichung' : 'ab 3 Zyklen'}</div></div>
+    ${pillOf() ? (ad => `<div class="tile"><div class="small muted">Einnahme-Treue</div><div class="v">${ad ? Math.round(ad.rate * 100) + ' <small>%</small>' : '–'}</div><div class="xs muted">${ad ? `${ad.taken} von ${ad.due} Tagen (30 T.)` : 'ab morgen'}</div></div>`)(C.pillAdherence(state.db, m.t)) : `<div class="tile"><div class="small muted">Vorhersage-Treffer</div><div class="v">${m.mae != null ? '± ' + dec(m.mae) : '–'} <small>${m.mae != null ? 'Tage' : ''}</small></div><div class="xs muted">${m.mae != null ? 'Ø Abweichung' : 'ab 3 Zyklen'}</div></div>`}
   </div>`;
-  const ins = C.insights(state.db, m);
+  const ins = fitInsights(C.insights(state.db, m));
   const cycBars = cyc.map(c => ({ label: fmtShortMonth(c.start), value: c.len, color: c.outlier ? 'var(--muted)' : c.len < 21 || c.len > 35 ? 'var(--lut)' : 'var(--sel)', tip: `${fmt(c.start, { day: 'numeric', month: 'long', year: 'numeric' })}: ${tage(c.len)}, Periode ${tage(c.plen)}${c.outlier ? ' – als Ausreißer nicht mitgerechnet' : ''}` }));
   const perBars = cyc.map(c => ({ label: fmtShortMonth(c.start), value: c.plen, color: 'var(--mens)', tip: `${fmt(c.start, { day: 'numeric', month: 'long' })}: ${tage(c.plen)} Blutung` }));
   const metrics = [['energy', 'Energie', 1, 5], ['pain', 'Schmerz', 0, 3], ['stress', 'Stress', 1, 5], ['sleep', 'Schlaf h', null, null], ['sleepQ', 'Schlafqualität', 1, 5], ['temp', 'Temperatur', null, null]].filter(([k]) => ({ energy: 'energy', stress: 'energy', pain: 'pain', sleep: 'sleep', sleepQ: 'sleep', temp: 'temp' })[k] && cat({ energy: 'energy', stress: 'energy', pain: 'pain', sleep: 'sleep', sleepQ: 'sleep', temp: 'temp' }[k]));
@@ -446,9 +484,13 @@ function viewTracking() {
     <div class="chips">${s.customSymptoms.map(x => `<button class="chip" data-a="rmCustom" data-v="${esc(x)}" aria-label="${esc(x)} entfernen">${esc(x)} <span class="x">${icon('x', '')}</span></button>`).join('') || '<span class="small muted">Noch keine.</span>'}</div>
     <input type="text" id="newCustom" class="mt" placeholder="z. B. Kiefer verspannt" maxlength="40" aria-label="Neues Symptom"><button class="btn sec mt" data-a="addCustom">${icon('plus')}Symptom hinzufügen</button>
   </div>
-  <div class="card"><h2>Pille</h2>
-    ${sw('togglePill', s.pill, 'Pille abhaken', 'Erscheint auf „Heute“ und im Tagebuch')}
-    ${s.pill ? `<div class="kv"><span>Einnahmezeit</span><input type="time" data-set="pillTime" value="${esc(s.pillTime || '')}" style="width:auto"></div>` : ''}
+  <div class="card" id="pill"><h2>Pillen-Modus</h2>
+    ${sw('togglePill', s.pill, 'Ich nehme die Pille', 'Zeigt Packungstag, Pause und Abbruchblutung statt Eisprung-Schätzungen')}
+    ${s.pill ? `<label class="f" for="pillType">Welche Pille?</label><select id="pillType" data-pill="pillType">${Object.entries(C.PILL_TYPES).map(([k, v]) => `<option value="${k}" ${s.pillType === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
+    <label class="f" for="pillStart">Erster Tag der aktuellen Packung</label><input type="date" id="pillStart" data-pill="pillStart" value="${esc(s.pillStart || '')}" max="${C.add(C.todayISO(), 28)}">
+    <button class="btn sec mt" data-a="newPackToday">${icon('pill')}Heute neue Packung begonnen</button>
+    <div class="kv mt"><span>Einnahmezeit</span><input type="time" data-set="pillTime" value="${esc(s.pillTime || '')}" style="width:auto"></div>
+    <p class="xs muted mt mb0">${(ps => ps && !ps.notStarted ? `Heute: ${ps.inFree ? FREE_LABEL(ps) + ', Tag ' + ps.freeDay + ' von ' + ps.free : 'Pille ' + ps.day + ' von ' + ps.active}. ` : '')(C.pillStatus(s, C.todayISO()))}Bei vergessenen Pillen gilt die Packungsbeilage – frag im Zweifel in der Apotheke. <button class="link xs" data-a="go" data-v="more/article/pille">Mehr zur Pille</button></p>` : ''}
   </div>
   <div class="card"><h2>Medikamente</h2><p class="small muted">Lege Medikamente oder Nahrungsergänzung an, um sie täglich abzuhaken.</p>
     ${s.meds.map((md, i) => `<div class="kv"><span>${esc(md.name)}<br><span class="xs muted">${md.daily ? 'Täglich' + (md.time ? ' um ' + md.time : '') : 'Bei Bedarf'}</span></span><button class="iconbtn" data-a="rmMed" data-v="${i}" aria-label="${esc(md.name)} entfernen">${icon('trash')}</button></div>`).join('')}
@@ -491,7 +533,7 @@ function viewReport() {
   const m = model(), t = m.t;
   const r = state.reportRange, from = r === 'cycle' ? (m.cycles.length ? m.cycles[m.cycles.length - 1].start : (m.cur ? m.cur.start : t)) : rangeFrom(r, t);
   const R = C.reportData(state.db, m, from, t);
-  const ins = C.insights(state.db, m).filter(i => i.type !== 'notice');
+  const ins = fitInsights(C.insights(state.db, m)).filter(i => i.type !== 'notice');
   const per = R.periods;
   return `<div class="view report">
   <div class="noprint">${backHead('Gesundheitsbericht')}
@@ -629,7 +671,8 @@ function renderSheet(keep = false) {
   document.body.style.overflow = 'hidden';
   const d = state.sheetDay, m = model(), inf = C.dayInfo(m, state.db.days, d), e = state.db.days[d] || {}, s = S();
   const chs = chanceOn() ? C.chanceOf(m, state.db.days, d) : null;
-  const sub = [inf.cycleDay ? 'Zyklustag ' + inf.cycleDay : '', inf.phase ? { mens: 'Periode', foll: 'Follikelphase', fert: 'Fruchtbar*', lut: 'Lutealphase' }[inf.phase] : ''].filter(Boolean).join(' · ');
+  const psd = pillOf(d);
+  const sub = psd ? (psd.notStarted ? 'Vor der Packung' : psd.inFree ? `${FREE_LABEL(psd)} · Tag ${psd.freeDay} von ${psd.free}` : `Pille · Tag ${psd.day} von ${psd.active}`) : [inf.cycleDay ? 'Zyklustag ' + inf.cycleDay : '', inf.phase ? { mens: 'Periode', foll: 'Follikelphase', fert: 'Fruchtbar*', lut: 'Lutealphase' }[inf.phase] : ''].filter(Boolean).join(' · ');
   const symIn = g => cat(g) ? T.SYMPTOM_GROUPS[g] : [];
   const has = list => (e.symptoms || []).filter(x => list.includes(x));
   const join = a => a.slice(0, 3).join(', ') + (a.length > 3 ? ` +${a.length - 3}` : '');
@@ -869,13 +912,14 @@ const A = {
   obPastAdd() { state.ob.past.push(''); render(); const ins = document.querySelectorAll('[data-obp]'); if (ins.length) ins[ins.length - 1].focus(); },
   obPastRm(el) { state.ob.past.splice(Number(el.dataset.v), 1); render(); },
   backupLater() { S().backupSnooze = C.add(C.todayISO(), 7); commit(); toast('Okay, ich erinnere dich in einer Woche 🦈'); },
-  obToggle(el) { state.ob[el.dataset.k] = el.checked; if (el.dataset.k === 'unknownStart') render(); },
+  obToggle(el) { state.ob[el.dataset.k] = el.checked; if (el.dataset.k === 'unknownStart' || el.dataset.k === 'pill') render(); },
   finishOb() {
     const o = state.ob, t = C.todayISO();
     if (!o.unknownStart && !o.start) { alert('Bitte wähle den ersten Tag deiner letzten Periode – oder schalte „Weiß ich nicht mehr“ ein.'); return; }
     if (o.start > t) { alert('Das Datum liegt in der Zukunft.'); return; }
     const db = C.migrate({ settings: { name: o.name.trim(), cycleLen: o.cycleLen, periodLen: o.periodLen, pill: o.pill }, days: {} });
     db.settings.categories.sex = o.sex;
+    if (o.pill) { db.settings.pillType = o.pillType; db.settings.pillSince = t; if (C.isDate(o.pillStart)) db.settings.pillStart = o.pillStart; }
     if (!o.unknownStart) {
       const starts = [o.start, ...o.past.filter(v => v && v < o.start)].sort();
       let prev = null;
@@ -897,7 +941,8 @@ const A = {
     commit();
   },
   toggleCat(el) { S().categories[el.dataset.k] = el.checked; commit({ silent: true }); },
-  togglePill(el) { S().pill = el.checked; commit(); },
+  togglePill(el) { S().pill = el.checked; if (el.checked && !S().pillSince) S().pillSince = C.todayISO(); commit(); },
+  newPackToday() { S().pillStart = C.todayISO(); if (!S().pillSince) S().pillSince = C.todayISO(); commit(); toast('Neue Packung gestartet 💊'); },
   toggleChance(el) { S().chance = el.checked; commit(); },
   addCustom() {
     const inp = $('#newCustom'), v = inp.value.trim().replace(/\s+/g, ' ');
@@ -970,6 +1015,7 @@ document.addEventListener('change', ev => {
   const el = ev.target;
   if (el.dataset.a === 'calFilterSel') { state.calFilter = el.value; render(); }
   if (el.dataset.set && state.db) { S()[el.dataset.set] = el.value; commit({ silent: true }); }
+  if (el.dataset.pill && state.db) { S()[el.dataset.pill] = el.value || null; if (!S().pillSince) S().pillSince = C.todayISO(); commit(); }
   if (el.dataset.setr && state.db) { S().reminders[el.dataset.setr] = el.value; commit({ silent: true }); }
 });
 let jqT;

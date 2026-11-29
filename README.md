@@ -41,10 +41,17 @@ Daten der Version 1 (gleicher Speicherschlüssel `liwy.v1`) werden beim Start au
 - Treffergenauigkeit wird rückblickend berechnet (Vorhersage zu Beginn jedes Zyklus vs. tatsächlich).
 - Schwangerschaftschance je Tag: Wilcox-Werte (NEJM 1995, Tag −5 bis 0 relativ zum Eisprung), gemittelt über eine Normalverteilung des Eisprung-Termins (Streuung aus Zyklus-Schwankung + 1,5 Tage Lutealphase; nach Temperaturanstieg 0,7 Tage). Angezeigt als niedrig / mittel (≥ 4 %) / hoch (≥ 15 %). Bei Pille ausgeblendet.
 
+### Pillen-Modus
+- Packungstypen 21+7 (Pause/Placebo), 24+4 (Pause/Placebo), durchgehend, Langzyklus 84+7 (`PILL_TYPES` in `core.js`).
+- Aus Packungsbeginn und Typ: Packungstag, Pause-/Placebo-Tage, neue Packung, erwartete Abbruchblutung (typisch ab Tag 2 der hormonfreien Zeit).
+- Eisprung-, Fruchtbarkeits- und Schwangerschaftsschätzungen sind im Pillen-Modus ausgeblendet.
+- Einnahme-Treue der letzten 30 Tage (ab Aktivierung), Hinweis bei nicht abgehakter Pille vom Vortag, Kalender-Export nur an Einnahmetagen.
+
 ## Tests
 ```bash
-npm test          # 23 Unit-Tests für den Rechenkern (node:test)
-npm run e2e       # 54 Browser-Prüfungen im simulierten iPhone (Playwright/Chromium)
+npm test          # Unit-Tests für den Rechenkern (node:test)
+npm run e2e       # Browser-Prüfungen im simulierten iPhone (Playwright/Chromium)
+npm run layout    # Layout-Prüfung 320–430 px (PILL=1 für den Pillen-Modus)
 ```
 
 ## Bestandsaufnahme vor dem Upgrade (v1 → v2)

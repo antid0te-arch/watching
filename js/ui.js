@@ -22,7 +22,7 @@ const P = {
   left: '<path d="M15 5l-7 7 7 7"/>',
   right: '<path d="M9 5l7 7-7 7"/>',
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
-  pill: '<rect x="3" y="8.5" width="18" height="7" rx="3.5" transform="rotate(-35 12 12)"/><path d="M9.2 8.2l5.6 7.6"/>',
+  pill: '<path d="M10.5 20.5l10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7z"/><path d="M8.5 8.5l7 7"/>',
   spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/>',
   lock: '<rect x="5" y="10.5" width="14" height="10" rx="3"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
   down: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
@@ -244,4 +244,23 @@ export function areaLine(items, { band = null, avg = null, id = 'al', unit = '',
 export function donut(frac, col = 'var(--sel)') {
   const r = 34, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, frac));
   return `<svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="${r}" stroke="var(--surface-2)" stroke-width="12" fill="none"/><circle cx="42" cy="42" r="${r}" stroke="${col}" stroke-width="12" fill="none" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 42 42)"/></svg>`;
+}
+
+/* ---------- Pillen-Packung als Bogen ---------- */
+export function pillGauge(ps) {
+  const W = 300, H = 196, cx = 150, cy = 150, R = 124, SW = 20, A0 = -104, A1 = 104;
+  const pt = a => { const r = a * Math.PI / 180; return [cx + R * Math.sin(r), cy - R * Math.cos(r)]; };
+  const arc = (a, b, col) => { const [x0, y0] = pt(a), [x1, y1] = pt(b); return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A${R} ${R} 0 ${b - a > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" stroke="${col}" stroke-width="${SW}" stroke-linecap="round" fill="none"/>`; };
+  let s = `<defs><filter id="psh" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#5a3a5e" flood-opacity=".28"/></filter><linearGradient id="pg" x1="0" x2="1"><stop offset="0" stop-color="var(--accent-hi)"/><stop offset="1" stop-color="var(--accent)"/></linearGradient></defs>`;
+  s += arc(A0, A1, 'var(--surface-2)');
+  const ang = d => A0 + (A1 - A0) * (d - 1) / Math.max(1, ps.len - 1);
+  if (ps.free) {
+    const split = ang(ps.active) + (ang(ps.active + 1) - ang(ps.active)) / 2;
+    s += arc(A0, split - 2, 'url(#pg)') + arc(split + 2, A1, 'var(--lut)');
+  } else s += arc(A0, A1, 'url(#pg)');
+  if (!ps.notStarted) {
+    const [mx, my] = pt(ang(ps.day));
+    s += `<circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="16" fill="var(--plum)" filter="url(#psh)"/><circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="5.5" fill="var(--on-plum)"/>`;
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${ps.notStarted ? 'Packung startet bald' : `Packungstag ${ps.day} von ${ps.len}`}"><g class="ring-anim" style="transform-origin:150px 150px">${s}</g></svg>`;
 }

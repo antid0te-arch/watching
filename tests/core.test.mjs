@@ -303,3 +303,55 @@ test('Hai-Sprüche passen zur Situation und bleiben bei deutlicher Verspätung e
   assert.equal(haiMessage(db, buildModel(db, add(last, 40))), null);
   for (let i = 0; i < 28; i++) { const msg = haiMessage(db, buildModel(db, add(last, i))); assert.ok(msg && !msg.includes('{n}'), 'Platzhalter ersetzt: ' + msg); }
 });
+
+test('Pillen-Modus: Packungstag, Pause, Placebo, Langzyklus', async () => {
+  const { pillStatus } = await import('../js/core.js');
+  const S = { pill: true, pillType: '21-7-pause', pillStart: '2026-01-01' };
+  assert.equal(pillStatus({ ...S, pill: false }, '2026-01-05'), null);
+  assert.equal(pillStatus({ ...S, pillStart: null }, '2026-01-05'), null);
+  let p = pillStatus(S, '2026-01-01');
+  assert.equal(p.day, 1); assert.ok(p.takeToday && !p.inFree); assert.equal(p.daysToFree, 21);
+  p = pillStatus(S, '2026-01-21');
+  assert.equal(p.day, 21); assert.equal(p.daysToFree, 1);
+  p = pillStatus(S, '2026-01-22');
+  assert.ok(p.inFree); assert.equal(p.freeDay, 1); assert.equal(p.takeToday, false);
+  assert.equal(p.nextPack, '2026-01-29'); assert.equal(p.bleedFrom, '2026-01-23');
+  p = pillStatus(S, '2026-01-29');
+  assert.equal(p.day, 1); assert.equal(p.packNo, 1); assert.equal(p.packStart, '2026-01-29');
+  p = pillStatus({ ...S, pillType: '24-4-placebo' }, '2026-01-26');
+  assert.ok(p.inFree && p.takeToday, 'Placebo-Tage werden eingenommen');
+  p = pillStatus({ ...S, pillType: '28-0' }, '2026-03-15');
+  assert.ok(!p.inFree && p.takeToday); assert.equal(p.daysToFree, null);
+  p = pillStatus({ ...S, pillType: '84-7-pause' }, '2026-03-26');
+  assert.ok(p.inFree); assert.equal(p.freeDay, 1);
+  p = pillStatus(S, '2025-12-30');
+  assert.ok(p.notStarted); assert.equal(p.startsIn, 2);
+  p = pillStatus(S, '2026-12-31');  // über den Jahreswechsel hinweg stabil
+  assert.ok(p.day >= 1 && p.day <= 28);
+});
+
+test('Pillen-Modus: Einnahme-Treue, vergessene Pille, Erinnerungen, Hai, Kalender-Export', async () => {
+  const { pillAdherence, upcoming, haiMessage, buildICS } = await import('../js/core.js');
+  const db = mk({ pill: true, pillType: '21-7-pause', pillStart: '2026-01-01', pillTime: '08:00' });
+  for (let i = 0; i < 21; i++) if (i !== 9) db.days[add('2026-01-01', i)] = { pill: true };
+  const a = pillAdherence(db, '2026-01-25');
+  assert.equal(a.due, 21); assert.equal(a.taken, 20);
+  db.settings.pillSince = '2026-01-15';
+  assert.equal(pillAdherence(db, '2026-01-25').due, 7, 'zählt erst ab Aktivierung');
+  db.settings.pillSince = null;
+  let m = buildModel(db, '2026-01-11');
+  assert.ok(upcoming(db, m).some(u => u.id === 'pill-missed'), 'vergessene Pille von gestern');
+  const keep = db.days['2026-01-21']; delete db.days['2026-01-21'];
+  m = buildModel(db, '2026-01-21');
+  assert.ok(upcoming(db, m).some(u => u.id === 'pill' && /letzte Pille/.test(u.text)));
+  db.days['2026-01-21'] = keep;
+  m = buildModel(db, '2026-01-24');
+  const ups = upcoming(db, m);
+  assert.ok(ups.some(u => u.id === 'pill-pause' && /Tag 3 von 7/.test(u.text)));
+  assert.ok(!ups.some(u => u.id === 'pill'), 'in der Pause keine Einnahme-Erinnerung');
+  assert.match(haiMessage(db, buildModel(db, '2026-01-22')), /Pillenpause|hormonfrei/);
+  assert.match(haiMessage(db, buildModel(db, '2026-01-28')), /neuen Packung|Neue Packung/);
+  const ics = buildICS(db, buildModel(db, '2026-01-05'), { pill: true, periods: false }, new Date('2026-01-05T10:00:00Z'));
+  assert.ok(ics.includes('RRULE:FREQ=DAILY;COUNT=21'));
+  assert.ok(ics.includes('Neue Packung beginnen'));
+});

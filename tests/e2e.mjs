@@ -273,6 +273,39 @@ try {
     await ctx.close();
   }
 
+  console.log('Pillen-Modus');
+  {
+    const seed = v1Data(); seed.settings.pill = false;
+    const ctx = await b.newContext({ ...devices['iPhone 13'], deviceScaleFactor: 2 });
+    const p4 = await ctx.newPage();
+    const errs = []; p4.on('pageerror', e => errs.push(e.message));
+    await p4.addInitScript(v => { if (!localStorage.getItem('liwy.v1')) localStorage.setItem('liwy.v1', v); }, JSON.stringify(seed));
+    await p4.goto(base + '#/more/tracking'); await p4.waitForTimeout(300);
+    await p4.click('[data-a=togglePill]'); await p4.waitForTimeout(150);
+    ok(await p4.isVisible('#pillType'), 'Pillen-Einstellungen erscheinen');
+    await p4.selectOption('#pillType', '21-7-pause');
+    await p4.fill('#pillStart', addD(today, -9));
+    await p4.dispatchEvent('#pillStart', 'change');
+    await p4.waitForTimeout(150);
+    for (let i = 1; i <= 9; i++) await p4.evaluate(d => { window.__liwy.state.db.days[d] = { ...(window.__liwy.state.db.days[d] || {}), pill: true }; }, addD(today, -i));
+    await p4.evaluate(() => { location.hash = '/today'; }); await p4.waitForTimeout(200);
+    ok(await p4.isVisible('.gauge-c >> text=Pille 10'), 'Startseite zeigt „Pille 10“');
+    ok(await p4.isVisible('text=Abbruchblutung meist ab'), 'Pause und Abbruchblutung angekündigt');
+    ok(!(await p4.isVisible('text=Schwangerschaftschance')), 'keine Schwangerschaftschance im Pillen-Modus');
+    ok(!(await p4.isVisible('text=Eisprung ca.')), 'keine Eisprung-Schätzung im Pillen-Modus');
+    await shot(p4, '12-pille', false);
+    await p4.click('.pillbtn');
+    ok(await p4.evaluate(t => !!window.__liwy.state.db.days[t].pill, today), '„Pille genommen“ wird gespeichert');
+    ok(await p4.isVisible('text=genommen – rückgängig'), 'Knopf zeigt erledigt');
+    await p4.evaluate(() => { location.hash = '/cal'; }); await p4.waitForTimeout(200);
+    ok(await p4.locator('.calgrid .d-free').count() >= 1 || await p4.isVisible('text=Nächste Pillenpausen'), 'Pausentage im Kalender / nächste Pausen');
+    ok(await p4.locator('.calgrid .d-fert, .calgrid .d-ov').count() === 0, 'keine Fruchtbarkeits-Markierungen');
+    await p4.evaluate(() => { location.hash = '/stats'; }); await p4.waitForTimeout(200);
+    ok(await p4.isVisible('text=Einnahme-Treue'), 'Einnahme-Treue in der Analyse');
+    ok(errs.length === 0, 'Pillen-Modus ohne JS-Fehler ' + errs.join(' | '));
+    await ctx.close();
+  }
+
   console.log('Dunkelmodus & schmaler Bildschirm');
   {
     const ctx = await b.newContext({ viewport: { width: 320, height: 640 }, deviceScaleFactor: 2, colorScheme: 'dark', isMobile: true, hasTouch: true });
