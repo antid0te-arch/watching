@@ -355,3 +355,16 @@ test('Pillen-Modus: Einnahme-Treue, vergessene Pille, Erinnerungen, Hai, Kalende
   assert.ok(ics.includes('RRULE:FREQ=DAILY;COUNT=21'));
   assert.ok(ics.includes('Neue Packung beginnen'));
 });
+
+test('Hai-Maskottchen: Stimmung je Situation, Durchtippen, ernst bei deutlicher Verspätung', async () => {
+  const { haiLines, HAI_EXTRA } = await import('../js/core.js');
+  const db = mk();
+  const last = cyclesFrom(db, '2026-01-01', [28, 28, 28]);
+  assert.equal(haiLines(db, buildModel(db, last)).mood, 'cozy');
+  assert.equal(haiLines(db, buildModel(db, add(last, 27))).mood, 'alert');
+  const h = haiLines(db, buildModel(db, add(last, 8)));
+  assert.ok(h.lines.length > HAI_EXTRA.length, 'Situations-Sprüche plus Extras');
+  assert.equal(new Set(h.lines).size, h.lines.length, 'keine doppelten Sprüche beim Durchtippen');
+  const late = haiLines(db, buildModel(db, add(last, 40)));
+  assert.ok(late.serious); assert.equal(late.lines.length, 1); assert.ok(!/🦈|😅/.test(late.lines[0]));
+});

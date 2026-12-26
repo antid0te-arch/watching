@@ -2,9 +2,9 @@
 import * as C from './core.js';
 import * as T from './content.js';
 import * as St from './store.js';
-import { esc, fmt, fmtLong, fmtMonth, fmtShortMonth, tage, dec, icon, logo, bars, curve, cycleRows, heatmap, confBars, CONF_LABEL, TYPE_LABEL, gauge, phaseCurve, areaLine, donut, pillGauge } from './ui.js';
+import { esc, fmt, fmtLong, fmtMonth, fmtShortMonth, tage, dec, icon, logo, bars, curve, cycleRows, heatmap, confBars, CONF_LABEL, TYPE_LABEL, gauge, phaseCurve, areaLine, donut, pillGauge, shark } from './ui.js';
 
-const VERSION = '2.6';
+const VERSION = '2.7';
 const $ = s => document.querySelector(s);
 const state = {
   db: null, session: null, prefs: St.loadPrefs(), ver: 0,
@@ -61,7 +61,19 @@ window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); }
 function backHead(title, to = 'more') {
   return `<div class="top"><button class="back" data-a="go" data-v="${to}">${icon('back')}Zurück</button></div><h1>${esc(title)}</h1>`;
 }
-function emptyState(ic, text) { return `<div class="empty"><div class="empty-hai">${logo()}</div><div>${text}</div></div>`; }
+function emptyState(ic, text) { return `<div class="empty"><div class="empty-hai">${shark('calm', { water: false })}</div><div>${text}</div></div>`; }
+
+/* ---------- Hai-Maskottchen mit Sprechblase ---------- */
+const haiIdx = {}, haiLinesCache = {};
+function mascot(lines, mood, ctx, mini = false) {
+  if (!lines || !lines.length) return '';
+  haiLinesCache[ctx] = lines;
+  const i = (haiIdx[ctx] || 0) % lines.length;
+  return `<div class="mascot ${mini ? 'mini' : ''}" data-ctx="${ctx}">
+    <button class="m-shark" data-a="haiTap" data-ctx="${ctx}" aria-label="Hai antippen für den nächsten Spruch">${shark(mood)}</button>
+    <div class="m-bubble"><span class="m-text" aria-live="polite">${esc(lines[i])}</span>${lines.length > 1 && !haiIdx[ctx] ? '<span class="m-hint">Tipp mich an</span>' : ''}</div>
+  </div>`;
+}
 function phasePill(ph, detail) {
   if (!ph) return '';
   const label = detail === 'ov' ? 'Eisprung (geschätzt)' : T.PHASE[ph].name;
@@ -246,7 +258,7 @@ function viewToday() {
   <div class="hello"><div class="grow"><div class="hi">Hallo${name ? ', ' + esc(name) : ''} 👋</div><h1>${q}</h1></div>
     <button class="avatar" data-a="go" data-v="more" aria-label="Mehr">${name ? esc(name.trim()[0].toUpperCase()) : `<span style="width:30px;height:30px">${logo()}</span>`}</button></div>
   ${capsules(m)}
-  ${(h => h ? `<div class="hai"><div class="hai-ic">${logo()}</div><div class="hai-b">${esc(h)}</div></div>` : '')(C.haiMessage(state.db, m))}
+  ${(h => mascot(h.lines, h.mood, 'today'))(C.haiLines(state.db, m))}
   ${ios && !standalone ? `<div class="card tint"><h2>Als App installieren</h2><p class="small mb0">Tippe in Safari auf <b>Teilen</b> → <b>Zum Home-Bildschirm</b>. Erst dann bleiben deine Daten dauerhaft gespeichert.</p></div>` : ''}
   <div class="card hero">
     <div class="gauge">${gaugeSvg}<div class="gauge-c"><div class="big">${big}</div><div class="ph" style="color:var(--sel)">${sub}</div></div></div>
@@ -313,6 +325,7 @@ function viewCal() {
   return `<div class="view">
   <div class="top"><span></span>${state.calEdit ? '' : `<button class="btn sm ghost" data-a="editPeriods">${icon('edit')}${pillOf() ? 'Blutung' : 'Periode'} bearbeiten</button>`}</div>
   <h1>Kalender</h1>
+  ${state.calEdit ? '' : mascot(pillOf() ? ['Tippe auf einen Tag, um ihn anzusehen oder einzutragen 🦈', 'Lila Tage sind deine Pillenpause 💜', 'Unten siehst du deine nächsten Pausen und neuen Packungen 💊'] : ['Tippe auf einen Tag, um ihn anzusehen oder einzutragen 🦈', 'Gestrichelte Kreise? Da erwarte ich die nächste Haiwoche.', 'Blau heißt fruchtbar – das ist aber nur meine Schätzung 💙', 'Vergessen einzutragen? Mit „Periode bearbeiten“ geht das auch nachträglich.'], 'happy', 'cal', true)}
   ${state.calEdit ? `<div class="editbar"><span>Tippe auf Tage, um sie als Periode zu markieren oder zu entfernen.</span><button class="btn sm" data-a="editDone">Fertig</button></div>` : ''}
   <div class="card">
     <div class="calhead">
@@ -379,7 +392,9 @@ function viewStats() {
   const heatList = [...A.symptoms.slice(0, 6), ...A.moods.slice(0, 4)];
   const months = A.months.slice(-6);
   return `<div class="view">
-  <h1>Analyse</h1>${seg}<div style="height:14px"></div>${tiles}
+  <h1>Analyse</h1>
+  ${(() => { const p = ins.filter(i => i.type === 'personal').slice(0, 3).map(i => 'Spannend: ' + i.title + ' 🔍'); return mascot([...p, 'Je mehr du einträgst, desto mehr Muster finde ich 📈', 'Tippe auf Punkte in den Diagrammen für Details 👆'], p.length ? 'love' : 'happy', 'stats', true); })()}
+  ${seg}<div style="height:14px"></div>${tiles}
   <div class="card"><h2>Erkenntnisse</h2>${ins.map(insHtml).join('')}<p class="xs muted mt mb0"><span class="b-personal badge">Aus deinen Daten</span> beobachtete Muster · <span class="b-estimate badge">Schätzung</span> statistisch · <span class="b-education badge">Wissen</span> allgemein. Keine Diagnosen.</p></div>
   <div class="card"><div class="donut-row">${donut(m.cur ? Math.min(1, m.cycleDay / m.avgCycle) : 0)}<div><div class="lbl">Zykluslänge</div><div class="val">${tage(m.avgCycle)}</div><div class="xs muted">${m.nUsed ? `± ${dec(m.sd)} · ${m.nUsed} Zyklen` : 'noch keine vollständigen Zyklen'}</div></div><div class="norm">Normal<b>21–35</b>${cycTag}</div></div>
     <h2 class="mt2">Bisherige Zyklen</h2>${cyc.length ? areaLine(cycBars, { band: [21, 35], avg: m.avgCycle, id: 'cyc', unit: ' Tage' }) + '<p class="xs muted mb0">Rosa Band: 21–35 Tage (typisch bei Erwachsenen). Gestrichelt: dein Durchschnitt.</p>' : emptyState('cycle', 'Sobald zwei Perioden im Zeitraum liegen, siehst du hier deine Zykluslängen.')}</div>
@@ -417,6 +432,7 @@ function viewJournal() {
   return `<div class="view">
   <div class="top"><span></span><button class="btn sm" data-a="openSheet" data-v="${C.todayISO()}">${icon('plus')}Heute</button></div>
   <h1>Tagebuch</h1>
+  ${(() => { const mk = C.todayISO().slice(0, 7), n = Object.entries(days).filter(([d, e]) => d.startsWith(mk) && C.hasData(e)).length; return mascot([n ? `Diesen Monat schon ${n} ${n === 1 ? 'Eintrag' : 'Einträge'} – stark! 📝` : 'Erzähl mir, wie dein Tag war 📝', 'Du kannst hier nach Stimmungen, Symptomen und Notizen suchen 🔍', 'Tippe auf einen Tag, um ihn zu bearbeiten ✏️'], n ? 'party' : 'happy', 'journal', true); })()}
   <input type="search" placeholder="Suchen: Notizen, Symptome, Stimmung …" data-in="jq" value="${esc(state.jq)}" aria-label="Tagebuch durchsuchen">
   ${monthsAvail.length > 1 ? `<div class="chips scroll mt"><button class="chip ${!state.jMonth ? 'on' : ''}" data-a="jMonth" data-v="">Alle</button>${monthsAvail.slice(0, 24).map(mk => `<button class="chip ${state.jMonth === mk ? 'on' : ''}" data-a="jMonth" data-v="${mk}">${fmtShortMonth(mk)} ${mk.slice(2, 4)}</button>`).join('')}</div>` : ''}
   <div id="jlist">${html || `<div class="card mt">${emptyState('note', q ? 'Keine Treffer – der Hai hat überall gesucht.' : 'Hier entsteht dein Tagebuch. Der Hai ist schon gespannt auf deine Einträge – Stimmung, Symptome, Notizen erscheinen in dieser Zeitleiste.')}</div>`}
@@ -832,6 +848,15 @@ function snapshot() { return structuredClone(state.db.days); }
 /* ---------- Aktionen ---------- */
 const A = {
   go(el) { go(el.dataset.v); },
+  haiTap(el) {
+    const ctx = el.dataset.ctx, lines = haiLinesCache[ctx], box = el.closest('.mascot');
+    if (!lines || !box) return;
+    haiIdx[ctx] = (haiIdx[ctx] || 0) + 1;
+    const txt = box.querySelector('.m-text'), hint = box.querySelector('.m-hint');
+    txt.textContent = lines[haiIdx[ctx] % lines.length];
+    if (hint) hint.remove();
+    box.classList.remove('jump'); void box.offsetWidth; box.classList.add('jump');
+  },
   undo() { if (undoFn) { undoFn(); undoFn = null; $('#toast').classList.remove('show'); } },
   tip(el) { const t = document.getElementById('tip-' + el.dataset.t); if (t) t.textContent = el.dataset.tip; },
   day(el) {

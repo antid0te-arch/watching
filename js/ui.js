@@ -264,3 +264,47 @@ export function pillGauge(ps) {
   }
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${ps.notStarted ? 'Packung startet bald' : `Packungstag ${ps.day} von ${ps.len}`}"><g class="ring-anim" style="transform-origin:150px 150px">${s}</g></svg>`;
 }
+
+/* ---------- Hai-Maskottchen ---------- */
+let sharkN = 0;
+/**
+ * Süßer Hai als SVG. mood: happy | calm | cozy | alert | party | love.
+ * Bewegung (wippen, blinzeln, winken) kommt aus CSS und respektiert „weniger Bewegung“.
+ */
+export function shark(mood = 'happy', { water = true } = {}) {
+  const id = 'sk' + (++sharkN);
+  const ink = '#3a2240';
+  const openEyes = ['happy', 'alert', 'love', 'party'].includes(mood) && mood !== 'party';
+  const big = mood === 'alert';
+  const eye = (x) => openEyes
+    ? `<ellipse cx="${x}" cy="57" rx="${big ? 5.6 : 5}" ry="${big ? 7.2 : 6.2}" fill="${ink}"/><circle cx="${x + 1.8}" cy="54.6" r="${big ? 2.2 : 1.9}" fill="#fff"/><circle cx="${x - 1.6}" cy="59.6" r=".9" fill="#fff" opacity=".8"/>`
+    : `<path d="M${x - 5.5} 58.5 q5.5 -6 11 0" stroke="${ink}" stroke-width="2.6" fill="none" stroke-linecap="round"/>`;
+  const mouth = mood === 'alert'
+    ? `<ellipse cx="63" cy="71" rx="3.2" ry="3.6" fill="${ink}"/><ellipse cx="63" cy="72.4" rx="1.8" ry="1.4" fill="#ff7fae"/>`
+    : `<path d="M55.5 67.5 q7.5 10 15 0 z" fill="${ink}" stroke="${ink}" stroke-width="1.6" stroke-linejoin="round"/><path d="M60 72.6 q3 2.6 6 0 q-3 -1.6 -6 0z" fill="#ff7fae"/><path d="M58 67.6 l1.7 2.4 1.7-2.4zM64.6 67.6 l1.7 2.4 1.7-2.4z" fill="#fff"/>`;
+  let extra = '';
+  if (mood === 'cozy') extra = `<g transform="translate(12 80)"><path d="M6 -6 q-3 -5 0 -9 M12 -6 q-3 -5 0 -9" stroke="#c9a4f0" stroke-width="1.8" fill="none" stroke-linecap="round" class="steam"/><rect x="0" y="0" width="18" height="16" rx="4" fill="#fff" stroke="#d2408c" stroke-width="1.8"/><path d="M18 4 h2.5 a3.5 3.5 0 0 1 0 7 H18" fill="none" stroke="#d2408c" stroke-width="1.8"/><path d="M9 10.5 l-2.6-2.4 a1.6 1.6 0 0 1 2.6-1.8 a1.6 1.6 0 0 1 2.6 1.8z" fill="#ff7fae"/></g>`;
+  if (mood === 'party') extra = `<g transform="rotate(-14 46 30)"><path d="M36 38 L47 8 L58 36 Z" fill="#6dbdf3"/><path d="M39 30 l14 -3 M42 22 l9 -2" stroke="#fff" stroke-width="2" opacity=".8"/><circle cx="47" cy="7" r="3.6" fill="#ffd166"/></g><g class="confetti"><rect x="104" y="18" width="5" height="5" rx="1" fill="#ffd166" transform="rotate(20 106 20)"/><rect x="18" y="26" width="5" height="5" rx="1" fill="#6dbdf3" transform="rotate(-25 20 28)"/><circle cx="116" cy="40" r="2.6" fill="#c9a4f0"/><circle cx="26" cy="46" r="2.4" fill="#ff7fae"/><rect x="92" y="8" width="4" height="7" rx="1" fill="#ff7fae" transform="rotate(35 94 11)"/></g>`;
+  if (mood === 'alert') extra = `<path d="M102 34 q4 6 0 9 q-4 -3 0 -9z" fill="#9fd3f7" class="drop"/>`;
+  if (mood === 'love') extra = `<path class="heart" d="M100 30 l-5.5-5 a3.4 3.4 0 0 1 5.5-3.8 a3.4 3.4 0 0 1 5.5 3.8z" fill="#ff7fae"/>`;
+  const waterSvg = water ? `<path d="M0 104 c9-7 17-7 26 0 s17 7 26 0 17-7 26 0 17 7 26 0 17-7 26 0 v16 H0z" fill="url(#${id}w)" opacity=".85"/><path d="M8 111 c6-4 11-4 17 0 s11 4 17 0 11-4 17 0 11 4 17 0 11-4 17 0 11 4 17 0" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" opacity=".7"/>` : '';
+  return `<svg class="shark mood-${mood}" viewBox="0 0 140 120" role="img" aria-label="Hai-Maskottchen">
+  <defs><linearGradient id="${id}b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#ffa6cb"/><stop offset="1" stop-color="#e0559c"/></linearGradient>
+  <linearGradient id="${id}d" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f27bb6"/><stop offset="1" stop-color="#cf3f88"/></linearGradient>
+  <linearGradient id="${id}w" x1="0" x2="1"><stop offset="0" stop-color="#d9c2f5"/><stop offset="1" stop-color="#a9d6f5"/></linearGradient></defs>
+  <g class="bob">
+    <path class="tail" d="M100 68 C110 60 118 50 128 44 C124 60 125 74 132 88 C120 84 110 78 100 74 Z" fill="url(#${id}d)"/>
+    <path d="M50 38 C54 20 64 10 82 12 C74 20 72 30 76 40 Z" fill="url(#${id}d)"/>
+    <ellipse cx="64" cy="66" rx="44" ry="34" fill="url(#${id}b)"/>
+    <ellipse cx="58" cy="80" rx="31" ry="18" fill="#fff4f9"/>
+    <path d="M92 56 q-3 5 0 10 M97 55 q-3 5 0 10" stroke="#b8337a" stroke-width="1.8" fill="none" stroke-linecap="round" opacity=".35"/>
+    <ellipse cx="44" cy="44" rx="9" ry="5" fill="#fff" opacity=".28" transform="rotate(-25 44 44)"/>
+    <g class="eyes">${eye(50)}${eye(76)}</g>
+    <ellipse cx="40" cy="69" rx="6.5" ry="3.6" fill="#ff5c9a" opacity=".38"/><ellipse cx="87" cy="69" rx="6.5" ry="3.6" fill="#ff5c9a" opacity=".38"/>
+    ${mouth}
+    <path class="fin" d="M36 78 C24 82 18 90 20 98 C30 96 38 90 44 84 Z" fill="url(#${id}d)"/>
+    ${extra}
+  </g>
+  ${waterSvg}
+</svg>`;
+}

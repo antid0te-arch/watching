@@ -70,8 +70,14 @@ try {
     const db = JSON.parse(await ls(p, 'liwy.v1'));
     ok(db.v === 2 && Object.keys(db.days).length === 14, 'Aktuelle + 2 frühere Perioden gespeichert');
     ok(await p.evaluate(() => window.__liwy.model().cycles.length) === 2, 'Frühere Perioden ergeben sofort 2 Zyklen');
-    ok(await p.isVisible('.hai-b'), 'Hai-Spruch auf der Startseite');
-    ok(/Haiwoche|Hai/.test(await p.locator('.hai-b').innerText()), 'Hai-Spruch passt (Periode läuft)');
+    ok(await p.isVisible('.mascot .shark'), 'Hai-Maskottchen auf der Startseite');
+    const t1 = await p.locator('.mascot .m-text').innerText();
+    ok(/Haiwoche|Hai/.test(t1), 'Hai-Spruch passt (Periode läuft)');
+    ok(await p.locator('.mascot .shark.mood-cozy').count() === 1, 'Hai ist in der Haiwoche gemütlich (Teetasse)');
+    await p.click('.mascot .m-shark');
+    const t2 = await p.locator('.mascot .m-text').innerText();
+    ok(t2 && t2 !== t1, 'Antippen zeigt den nächsten Spruch');
+    ok(!(await p.isVisible('.mascot .m-hint')), 'Hinweis „Tipp mich an“ verschwindet nach dem Antippen');
     ok(p.errors.length === 0, 'keine JS-Fehler ' + p.errors.join(' | '));
     await p.context().close();
   }

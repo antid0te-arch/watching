@@ -620,30 +620,60 @@ export const HAI = {
   pillTomorrow: ['Morgen ({n}) geht\'s mit der neuen Packung los 💊', 'Neue Packung morgen nicht vergessen 💊'],
   pillBleed: ['Abbruchblutung – der Hai auf Kurzbesuch 🦈', 'Der Hai schaut in der Pause vorbei. Wärmflasche bereit? 🦈'],
 };
-/** Wählt einen passenden Spruch. Ernste Situationen (deutlich verspätet) bekommen keinen Witz. */
-export function haiMessage(db, m, t = m.t) {
-  const pick = (k, n) => { const l = HAI[k], seed = (parse(t).getDate() + (m.cycleDay || 0)) % l.length; return l[seed].replace('{n}', n); };
+// Zusätzliche Sprüche, wenn man den Hai antippt
+export const HAI_EXTRA = [
+  'Ein Eintrag am Tag macht meine Vorhersagen schlauer 📈',
+  'Trink heute genug Wasser 💧 Darin bin ich Profi.',
+  'Wusstest du? Haie gibt es schon länger als Bäume 🦈🌳',
+  'Du machst das super 💗',
+  'Unter „Analyse“ zeige ich dir deine Muster 🔍',
+  'Ich passe gut auf deine Daten auf – ein Backup schadet trotzdem nie 🛟',
+];
+const HAI_MOOD = { day1: 'cozy', period: 'cozy', pillBleed: 'cozy', ended: 'party', soon: 'alert', tomorrow: 'alert', today: 'alert', lateOk: 'calm', foll: 'happy', fert: 'love', lut: 'calm', start: 'happy', pillOn: 'happy', pillLast: 'alert', pillFree1: 'calm', pillFree: 'calm', pillTomorrow: 'alert', serious: 'calm' };
+const HAI_SERIOUS = 'Deine Periode ist später als erwartet. Unter „Analyse“ findest du Hinweise – bei Unsicherheit helfen ein Test oder deine Frauenärztin.';
+
+/** Situation des Hais: Schlüssel der Spruchliste, Zahl für {n}, Stimmung. */
+export function haiState(db, m, t = m.t) {
   const ps = pillStatus(db.settings, t);
   if (ps && !ps.notStarted) {
-    if (m.inPeriod && ps.inFree) return pick('pillBleed');
-    if (ps.inFree && ps.freeDay === 1) return pick('pillFree1');
-    if (ps.inFree && ps.day === ps.len) return pick('pillTomorrow', fmtD(ps.nextPack));
-    if (ps.inFree) return pick('pillFree', ps.freeDay);
-    if (ps.free && ps.day === ps.active) return pick('pillLast');
-    return pick('pillOn', ps.day);
+    if (m.inPeriod && ps.inFree) return { key: 'pillBleed' };
+    if (ps.inFree && ps.freeDay === 1) return { key: 'pillFree1' };
+    if (ps.inFree && ps.day === ps.len) return { key: 'pillTomorrow', n: fmtD(ps.nextPack) };
+    if (ps.inFree) return { key: 'pillFree', n: ps.freeDay };
+    if (ps.free && ps.day === ps.active) return { key: 'pillLast' };
+    return { key: 'pillOn', n: ps.day };
   }
-  if (!m.cur) return pick('start');
-  if (m.inPeriod) return m.periodDay === 1 ? pick('day1') : pick('period', m.periodDay);
-  if (m.late > 0) return m.lateBeyondRange ? null : pick('lateOk');
+  if (!m.cur) return { key: 'start' };
+  if (m.inPeriod) return m.periodDay === 1 ? { key: 'day1' } : { key: 'period', n: m.periodDay };
+  if (m.late > 0) return m.lateBeyondRange ? { key: 'serious' } : { key: 'lateOk' };
   const sinceEnd = diff(m.cur.loggedEnd, t);
-  if (sinceEnd >= 1 && sinceEnd <= 2 && m.cycleDay <= 12) return pick('ended');
+  if (sinceEnd >= 1 && sinceEnd <= 2 && m.cycleDay <= 12) return { key: 'ended' };
   const n = diff(t, m.next);
-  if (n === 0) return pick('today');
-  if (n === 1) return pick('tomorrow');
-  if (n <= 3) return pick('soon', n);
+  if (n === 0) return { key: 'today' };
+  if (n === 1) return { key: 'tomorrow' };
+  if (n <= 3) return { key: 'soon', n };
   const ph = dayInfo(m, db.days, t).phase;
-  if (ph === 'fert') return db.settings.pill ? pick('foll') : pick('fert');
-  return pick(ph === 'lut' ? 'lut' : 'foll');
+  if (ph === 'fert') return db.settings.pill ? { key: 'foll' } : { key: 'fert' };
+  return { key: ph === 'lut' ? 'lut' : 'foll' };
+}
+
+/**
+ * Alle Sprüche für die aktuelle Situation: zuerst der Spruch des Tages, dann die übrigen,
+ * dann allgemeine Extras (zum Durchtippen). Bei ernster Lage nur ein sachlicher Satz.
+ */
+export function haiLines(db, m, t = m.t) {
+  const st = haiState(db, m, t);
+  const mood = HAI_MOOD[st.key] || 'happy';
+  if (st.key === 'serious') return { lines: [HAI_SERIOUS], mood, serious: true, key: st.key };
+  const l = HAI[st.key].map(x => x.replace('{n}', st.n));
+  const seed = (parse(t).getDate() + (m.cycleDay || 0)) % l.length;
+  return { lines: [...l.slice(seed), ...l.slice(0, seed), ...HAI_EXTRA], mood, serious: false, key: st.key };
+}
+
+/** Spruch des Tages. Ernste Situationen (deutlich verspätet) bekommen keinen Witz → null. */
+export function haiMessage(db, m, t = m.t) {
+  const h = haiLines(db, m, t);
+  return h.serious ? null : h.lines[0];
 }
 
 /* ---------- Pillen-Modus ---------- */
